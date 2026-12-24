@@ -250,7 +250,7 @@ function renderLobby() {
 
 function renderTable() {
   const { game, seats, you } = state;
-  const myTurn = game.phase === 'playing' && game.turn === you && game.moves.length > 0;
+  const myTurn = game.canAct && game.moves.length > 0;
   if (myTurn && !$('table').classList.contains('my-turn') && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(40);
   $('table').classList.toggle('my-turn', myTurn);
   document.title = myTurn ? 'Sua vez! Buchuda' : 'Buchuda';
@@ -262,7 +262,7 @@ function renderTable() {
   for (const node of document.querySelectorAll('.player')) {
     // O próximo a jogar fica à direita, como na mesa de verdade.
     const seat = (you + Number(node.dataset.pos)) % 4;
-    const active = game.phase === 'playing' && game.turn === seat;
+    const active = game.phase === 'playing' && (game.turn === seat || game.openers.includes(seat));
     const last = game.lastAction[seat];
     const note = el('span', { className: 'note' });
     if (!seats[seat].online) note.append('offline');
@@ -346,16 +346,19 @@ const playTile = (tile, side) => send({ t: 'play', tile, side });
 
 function renderStatus() {
   const { game, seats, you } = state;
-  const mine = game.phase === 'playing' && game.turn === you;
+  const mine = game.canAct;
+  const opening = game.phase === 'playing' && !game.chain.length;
   const secs = turnEndsAt === null ? null : Math.max(0, Math.ceil((turnEndsAt - Date.now()) / 1000));
   let text = '';
   if (mine && !game.moves.length) text = 'Você não tem peça para jogar. Passando…';
   else if (mine && selected) text = 'Em qual ponta?';
-  else if (mine && !game.chain.length) text = `Você abre com a bucha de ${game.openWith}`;
+  else if (mine && opening && game.openWith !== null) text = `Você sai com a bucha de ${game.openWith}`;
+  else if (mine && opening) text = game.moves[0].tile[0] === game.moves[0].tile[1] ? 'Sua dupla ganhou: saia com a bucha que quiser' : 'Ninguém da dupla tem bucha: saia com qualquer pedra';
   else if (mine) text = 'Sua vez';
+  else if (opening) text = `${game.openers.map((s) => seats[s].name).join(' ou ')} ${game.openers.length > 1 ? 'podem sair' : 'vai sair'}`;
   else if (game.phase === 'playing') text = `Vez de ${seats[game.turn].name}`;
-  if (game.phase === 'playing' && !game.chain.length && game.openWith !== game.opening) {
-    text = `A bucha de ${game.opening} está no dorme. ${mine ? text : `${seats[game.turn].name} abre com a de ${game.openWith}`}`;
+  if (opening && game.openWith !== null && game.openWith !== 6) {
+    text = `A bucha de 6 está no dorme. ${mine ? text : `${seats[game.turn].name} sai com a de ${game.openWith}`}`;
   }
   if (mine && game.moves.length && secs !== null && secs <= 20) text += ` (${secs}s)`;
   $('status').classList.toggle('mine', mine);
@@ -395,7 +398,6 @@ function renderResult() {
   }[how];
   const title = {
     buchuda: 'Buchuda!',
-    quebra: 'Quebrou!',
     partida: team === us ? 'Vocês venceram a partida!' : 'Vocês perderam a partida',
   }[outcome] ?? roundTitle;
   const lines = title === roundTitle ? [] : [roundTitle];
@@ -407,7 +409,6 @@ function renderResult() {
   lines.push(`${duo(team)}: +${value} ${value === 1 ? 'ponto' : 'pontos'}${stake > 1 ? ' (rodada valendo dobrado)' : ''}.`);
   lines.push({
     segue: `Placar: ${score}.`,
-    quebra: 'Deu 2 vitórias a 1, então a pontuação volta a 0 a 0.',
     buchuda: 'Fechou em 6 a 0.',
     partida: `Terminou em ${score}.`,
   }[outcome]);
@@ -429,24 +430,20 @@ function renderResult() {
       el('button', { className: 'primary', textContent: 'Começar nova partida', onclick: () => send({ t: 'start' }) }),
       el('button', { textContent: 'Voltar à sala', onclick: () => send({ t: 'lobby' }) }),
     );
-  } else if (!over && game.chooser === us) {
-    actions.append(
-      el('b', { textContent: 'Escolha a bucha da próxima rodada' }),
-      el('div', { className: 'doubles' }, ...[0, 1, 2, 3, 4, 5, 6].map((n) => {
-        const b = el('button', { type: 'button', onclick: () => send({ t: 'next', double: n }) }, tileSvg([n, n], true));
-        b.setAttribute('aria-label', `Bucha de ${n}`);
-        return b;
-      })),
-    );
   } else if (!over) {
-    actions.append(el('span', { textContent: `${duo(game.chooser)} estão escolhendo a bucha da próxima rodada.` }));
+    const done = seats[you].ready;
+    const waiting = seats.filter((s) => s.online && !s.ready).map((s) => s.name);
+    actions.append(
+      el('button', { className: done ? '' : 'primary', disabled: done, textContent: done ? 'Você está pronto' : 'Pronto', onclick: () => send({ t: 'ready' }) }),
+      el('span', { className: 'waiting', textContent: done ? `Esperando ${waiting.join(', ')}.` : `${team === us ? 'Sua dupla sai' : `${duo(team)} saem`} na próxima.` }),
+    );
   }
   actions.append(el('small', { id: 'clock' }));
 
   const row = (label, tiles, face) => el('div', { className: 'left' }, el('b', {}, ...(face ? [avatarSvg(face)] : []), label), ...tiles.map((t) => tileSvg(t, true)));
   dialog.classList.toggle('buchuda', outcome === 'buchuda');
   dialog.replaceChildren(
-    el('h2', { textContent: title, className: ['buchuda', 'quebra'].includes(outcome) ? 'fat' : '' }),
+    el('h2', { textContent: title, className: outcome === 'buchuda' ? 'fat' : '' }),
     scoreTile(),
     el('p', { textContent: lines.join(' ') }),
     actions,
@@ -510,6 +507,9 @@ const mine = urlCode() && saved('sessionStorage', urlCode());
 if (mine) {
   session = { code: urlCode(), token: mine };
   connect({ t: 'resume', ...session });
+  toast('Voltando para a sua partida…', true);
+  // A sala pode demorar ou não existir mais: a tela nunca fica vazia esperando por ela.
+  setTimeout(() => { if (!state) render(); }, 1500);
 } else {
   render();
 }

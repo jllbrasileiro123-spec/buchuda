@@ -31,30 +31,21 @@ function shuffle(tiles) {
 export function newMatch() {
   const game = {
     points: [0, 0],
-    wins: [0, 0], // rodadas vencidas desde o início ou desde a última quebra
     deal: 0, // distribuições feitas; nunca volta
-    chooser: null, // dupla que escolhe a bucha da próxima rodada
-    opening: 6, // bucha pedida para abrir a rodada
     stake: 1, // multiplicador da rodada: 1 ou 2
   };
   dealRound(game);
   return game;
 }
 
-// Entre rodadas. `double` é a bucha escolhida pela dupla vencedora.
-export function nextRound(game, double) {
+export function nextRound(game, deck) {
   if (game.phase !== 'roundEnd') throw new RuleError('A rodada ainda não terminou.');
-  if (!Number.isInteger(double) || double < 0 || double > 6) throw new RuleError('Escolha uma bucha.');
-  game.opening = double;
   game.stake = game.result.nextStake;
-  if (game.result.outcome === 'quebra') {
-    game.points = [0, 0];
-    game.wins = [0, 0];
-  }
-  dealRound(game);
+  dealRound(game, deck, game.result.starter);
 }
 
-export function dealRound(game, deck = shuffle(fullSet())) {
+// `starter` é quem representa a dupla que ganhou a rodada anterior; null na primeira da partida.
+export function dealRound(game, deck = shuffle(fullSet()), starter = null) {
   game.deal++;
   game.phase = 'playing';
   game.hands = Array.from({ length: SEATS }, (_, s) => deck.slice(s * HAND, (s + 1) * HAND));
@@ -67,11 +58,25 @@ export function dealRound(game, deck = shuffle(fullSet())) {
   game.lastTile = null;
   game.voids = Array.from({ length: SEATS }, () => []); // números que cada um provou não ter
   game.result = null;
-  // Se a bucha pedida caiu no dorme, vale a próxima abaixo (depois da 0 vem a 6).
-  // O dorme só tem 4 pedras e as buchas são 7, então sempre há alguma na mão de alguém.
-  game.openWith = game.opening;
-  while ((game.turn = holderOf(game, game.openWith)) < 0) game.openWith = (game.openWith + 6) % 7;
+  game.openWith = null; // bucha obrigatória na saída; só na primeira rodada
+  if (starter === null) {
+    // Sai a bucha de 6; se estiver no dorme, a próxima abaixo. O dorme só tem 4 pedras e as
+    // buchas são 7, então sempre há alguma na mão de alguém.
+    game.openWith = 6;
+    while ((game.turn = holderOf(game, game.openWith)) < 0) game.openWith--;
+    game.openers = [game.turn];
+  } else {
+    // Sai qualquer um da dupla vencedora que tenha bucha: quem jogar primeiro. Sem bucha nos
+    // dois, o `starter` sai com a pedra que quiser.
+    const pair = [starter, (starter + 2) % SEATS].filter((s) => game.hands[s].some(isDouble));
+    game.openers = pair.length ? pair : [starter];
+    game.turn = game.openers[0];
+  }
 }
+
+const isDouble = ([a, b]) => a === b;
+export const canAct = (game, seat) => game.phase === 'playing'
+  && (game.chain.length ? game.turn === seat : game.openers.includes(seat));
 
 const holderOf = (game, n) => game.hands.findIndex((h) => h.some((t) => t[0] === n && t[1] === n));
 
@@ -85,9 +90,11 @@ export function legalMoves(game, seat) {
   const hand = game.hands[seat];
   const open = ends(game);
   if (!open) {
-    return hand
-      .filter((t) => sameTile(t, [game.openWith, game.openWith]))
-      .map((tile) => ({ tile, sides: ['R'] }));
+    if (!game.openers.includes(seat)) return [];
+    const doubles = hand.filter(isDouble);
+    const allowed = game.openWith !== null ? doubles.filter((t) => t[0] === game.openWith)
+      : doubles.length ? doubles : hand;
+    return allowed.map((tile) => ({ tile, sides: ['R'] }));
   }
   const moves = [];
   for (const tile of hand) {
@@ -103,11 +110,12 @@ export function legalMoves(game, seat) {
 
 export function play(game, seat, tile, side) {
   if (game.phase !== 'playing') throw new RuleError('A rodada não está em andamento.');
-  if (game.turn !== seat) throw new RuleError('Não é a sua vez.');
+  if (!canAct(game, seat)) throw new RuleError('Não é a sua vez.');
   const move = legalMoves(game, seat).find((m) => sameTile(m.tile, tile));
   if (!move) throw new RuleError('Essa peça não pode ser jogada agora.');
   if (!move.sides.includes(side)) throw new RuleError('A peça não encaixa nessa ponta.');
 
+  game.turn = seat; // na saída, os dois da dupla podiam jogar
   const [a, b] = move.tile;
   const open = ends(game);
   if (!open) {
@@ -158,18 +166,17 @@ function finishRound(game, how, seat) {
   }
   const value = VALUE[how] * game.stake;
   game.points[team] = Math.min(GOAL, game.points[team] + value);
-  game.wins[team]++;
 
   let outcome = 'segue';
   if (game.points[team] === GOAL) outcome = game.points[1 - team] === 0 ? 'buchuda' : 'partida';
-  else if (Math.max(...game.wins) === 2 && Math.min(...game.wins) === 1) outcome = 'quebra';
   game.phase = ['buchuda', 'partida'].includes(outcome) ? 'matchEnd' : 'roundEnd';
-  game.chooser = team;
+  // Quem bateu representa a dupla na próxima saída; no trancado, o de menos pintas.
+  const starter = teamOf(seat) === team ? seat : left[team] <= left[team + 2] ? team : team + 2;
   const tied = how === 'trancado' && teamLeft[0] === teamLeft[1];
   const manyDoubles = game.manyDoubles < 0 ? null : game.manyDoubles;
   // Os dois motivos juntos não acumulam: a próxima rodada vale no máximo o dobro.
   const nextStake = tied || manyDoubles !== null ? 2 : 1;
-  game.result = { how, seat, team, value, stake: game.stake, nextStake, tied, manyDoubles, outcome, left, teamLeft };
+  game.result = { how, seat, team, starter, value, stake: game.stake, nextStake, tied, manyDoubles, outcome, left, teamLeft };
 }
 
 // O que um assento pode saber. As mãos alheias e o dorme só saem do servidor com a rodada encerrada.
@@ -179,10 +186,9 @@ export function viewFor(game, seat) {
     points: game.points,
     deal: game.deal,
     stake: game.stake,
-    wins: game.wins,
-    opening: game.opening,
     openWith: game.openWith,
-    chooser: game.phase === 'roundEnd' ? game.chooser : null,
+    openers: !over && !game.chain.length ? game.openers : [],
+    canAct: canAct(game, seat),
     phase: game.phase,
     turn: game.turn,
     chain: game.chain,
@@ -192,7 +198,7 @@ export function viewFor(game, seat) {
     lastTile: game.lastTile,
     voids: game.voids,
     hand: game.hands[seat],
-    moves: !over && game.turn === seat ? legalMoves(game, seat) : [],
+    moves: canAct(game, seat) ? legalMoves(game, seat) : [],
     reveal: over ? game.hands : null,
     dorme: over ? game.dorme : null,
     result: game.result,

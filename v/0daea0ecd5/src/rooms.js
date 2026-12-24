@@ -1,6 +1,6 @@
 // Salas: assentos, reconexão, temporizadores e distribuição do estado.
 import { randomInt, randomToken } from './random.js';
-import { RuleError, SEATS, legalMoves, newMatch, nextRound, pass, play, teamOf, viewFor } from './game.js';
+import { RuleError, SEATS, legalMoves, newMatch, nextRound, pass, play, viewFor } from './game.js';
 import { chooseMove } from './bot.js';
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem I, L, O, 0 e 1
@@ -13,8 +13,7 @@ export const DEFAULT_TIMING = {
   pass: 1400,
   turn: 60_000, // humano conectado; depois disso o bot joga por ele
   offline: 12_000, // humano desconectado
-  nextRound: 25_000, // tempo para a dupla vencedora escolher a bucha
-  botChoice: 7000, // quando a dupla vencedora só tem bots
+  nextRound: 45_000, // limite para todos darem Pronto; depois disso a rodada começa
   nextMatch: 15_000,
   lobbyGrace: 60_000,
   emptyRoom: 10 * 60_000,
@@ -99,6 +98,7 @@ class Room {
     this.host = null; // token
     this.owner = null; // token de quem criou a sala; não muda
     this.game = null;
+    this.ready = new Set(); // tokens de quem deu Pronto para a próxima rodada
     this.tally = { matches: [0, 0], buchudas: [0, 0] }; // partidas vencidas nesta sala
     this.timer = null;
     this.deadline = null;
@@ -188,12 +188,9 @@ class Room {
         if (!isTile(msg.tile) || !['L', 'R'].includes(msg.side)) throw new RuleError('Jogada inválida.');
         this.playTile(seat, msg.tile, msg.side);
         return this.update();
-      case 'next':
+      case 'ready':
         if (this.game?.phase !== 'roundEnd') return;
-        if (this.game.chooser !== teamOf(seat)) {
-          throw new RuleError('Quem escolhe a bucha é a dupla vencedora.');
-        }
-        nextRound(this.game, msg.double);
+        this.ready.add(client.player.token);
         return this.update();
       case 'seat':
         if (this.game) throw new RuleError('Não dá para trocar de lugar durante a partida.');
@@ -244,6 +241,12 @@ class Room {
       this.emptyTimer ??= setTimeout(() => this.destroy(), this.timing.emptyRoom);
       return;
     }
+    // Bots e quem caiu não seguram a mesa.
+    if (this.game?.phase !== 'roundEnd') this.ready.clear();
+    else if (online.every((s) => this.ready.has(s.token))) {
+      nextRound(this.game);
+      this.ready.clear();
+    }
     this.schedule();
     this.broadcast();
   }
@@ -263,7 +266,9 @@ class Room {
     let delay = 0;
     let action = null;
     if (g?.phase === 'playing') {
-      const seat = g.turn;
+      // Na saída, a pessoa da dupla tem preferência sobre o bot.
+      const seat = g.chain.length ? g.turn
+        : g.openers.find((i) => this.seats[i].client) ?? g.turn;
       const s = this.seats[seat];
       if (legalMoves(g, seat).length === 0) {
         [key, delay, action] = ['pass', this.timing.pass, () => pass(g, seat)];
@@ -276,9 +281,7 @@ class Room {
       }
       key += `:${g.deal}:${g.chain.length}:${seat}`;
     } else if (g?.phase === 'roundEnd') {
-      const humanChooser = this.seats.some((s, i) => teamOf(i) === g.chooser && s.client);
-      [key, delay, action] = [`next:${g.deal}:${humanChooser}`,
-        this.timing[humanChooser ? 'nextRound' : 'botChoice'], () => nextRound(g, 6)];
+      [key, delay, action] = [`next:${g.deal}`, this.timing.nextRound, () => nextRound(g)];
     } else if (g?.phase === 'matchEnd') {
       [key, delay, action] = [`match:${g.deal}`, this.timing.nextMatch, () => { this.game = newMatch(); }];
     }
@@ -297,7 +300,7 @@ class Room {
   broadcast() {
     this.onChange?.(this);
     const seats = this.seats.map((s) => s && {
-      name: s.name, avatar: s.avatar, bot: s.bot, online: s.bot || !!s.client, host: s.token === this.host,
+      name: s.name, avatar: s.avatar, bot: s.bot, online: s.bot || !!s.client, ready: s.bot || this.ready.has(s.token), host: s.token === this.host,
     });
     this.seats.forEach((s, seat) => {
       s?.client?.send({

@@ -231,12 +231,9 @@ details li::marker { color: var(--act); }
 #result .score .tile { width: 112px; height: 56px; }
 #result p { margin: 14px 0 18px; }
 #result .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
-#result .actions > b, #result .actions > small, .doubles { flex: 1 0 100%; }
+#result .actions > small { flex: 1 0 100%; }
 #result .actions > small { font-size: 14px; }
-.doubles { display: flex; gap: 7px; }
-#result .doubles button { flex: 1; max-width: 50px; padding: 0; min-height: 0; aspect-ratio: 100 / 208; border-radius: 8px; background: none; }
-#result .doubles button:hover { transform: translateY(-5px); }
-.doubles .tile { width: 100%; height: 100%; }
+#result .waiting { align-self: center; }
 #result .actions > button:not(.primary) { background: var(--sheet-2); color: var(--on-sheet); }
 #result :focus-visible { outline-color: var(--on-sheet); }
 .hands { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

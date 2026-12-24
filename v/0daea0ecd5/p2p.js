@@ -11,7 +11,7 @@ const RESUME_LIMIT = 90_000;
 const SAVE_LIMIT = 2 * 60 * 60_000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const saveKey = (code) => `mesa:${code}`;
+const saveKey = (code) => `mesa2:${code}`;
 const storage = {
   get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* segue sem salvar */ } },
