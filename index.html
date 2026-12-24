@@ -5,25 +5,38 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f59db8">
   <title>Buchuda</title>
-  <link rel="icon" href="v/43e59f913a/icon.svg">
-  <link rel="preload" href="v/43e59f913a/modak.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="v/43e59f913a/style.css">
-  <link rel="modulepreload" href="v/43e59f913a/layout.js">
-  <link rel="modulepreload" href="v/43e59f913a/p2p.js">
-  <link rel="modulepreload" href="v/43e59f913a/config.js">
-  <script type="module" src="v/43e59f913a/client.js"></script>
+  <meta name="description" content="Dominó online em duplas. Crie a sala, mande o link e jogue.">
+  <script src="v/0c96f72aeb/theme.js"></script>
+  <link rel="manifest" href="buchuda.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="apple-mobile-web-app-title" content="Buchuda">
+  <link rel="icon" href="v/0c96f72aeb/icon.svg">
+  <link rel="preload" href="v/0c96f72aeb/modak.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="v/0c96f72aeb/style.css">
+  <link rel="modulepreload" href="v/0c96f72aeb/layout.js">
+  <link rel="modulepreload" href="v/0c96f72aeb/p2p.js">
+  <link rel="modulepreload" href="v/0c96f72aeb/config.js">
+  <link rel="modulepreload" href="v/0c96f72aeb/avatars.js">
+  <script type="module" src="v/0c96f72aeb/client.js"></script>
 </head>
 <body>
   <main id="home" class="screen" hidden>
     <div class="wall">
+      <button type="button" class="theme" aria-label="Trocar entre modo claro e escuro"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/><g class="sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg></button>
       <h1 class="fat">Buchuda</h1>
       <p class="lead">Dominó de dupla. Quem perde de 6 a 0 leva a buchuda para casa.</p>
       <div id="emblem"></div>
     </div>
     <div class="base">
-    <form id="home-form" >
-      <label for="name">Seu nome</label>
-      <input id="name" maxlength="16" autocomplete="nickname" required>
+    <form id="home-form">
+      <div class="me">
+        <button id="avatar" type="button" aria-expanded="false" aria-controls="avatars"></button>
+        <div>
+          <label for="name">Seu nome</label>
+          <input id="name" maxlength="16" autocomplete="nickname" enterkeyhint="go" required>
+        </div>
+      </div>
+      <div id="avatars" role="group" aria-label="Escolha seu avatar" hidden></div>
 
       <div id="join-box" hidden>
         <p>Você foi chamado para a sala <strong id="join-code"></strong>.</p>
@@ -46,6 +59,7 @@
 
   <main id="lobby" class="screen" hidden>
     <div class="wall">
+    <button type="button" class="theme" aria-label="Trocar entre modo claro e escuro"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/><g class="sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg></button>
     <div id="lobby-table">
       <h1>Sala <span id="lobby-code"></span></h1>
       <div id="lobby-seats"></div>
@@ -75,7 +89,7 @@
   <main id="table" hidden>
     <header>
       <div id="scores"></div>
-      <button class="link leave">Sair</button>
+      <div class="tools"><button type="button" class="theme" aria-label="Trocar entre modo claro e escuro"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/><g class="sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg></button><button class="link leave">Sair</button></div>
     </header>
     <div class="player" data-pos="3"></div>
     <div class="player" data-pos="2"></div>
