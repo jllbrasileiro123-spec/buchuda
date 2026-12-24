@@ -6,19 +6,19 @@
   <meta name="theme-color" content="#f59db8">
   <title>Buchuda</title>
   <meta name="description" content="Dominó online em duplas. Crie a sala, mande o link e jogue.">
-  <script src="v/a49e1e7978/theme.js"></script>
+  <script src="v/f1ab365182/theme.js"></script>
   <link rel="manifest" href="buchuda.webmanifest">
   <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="apple-mobile-web-app-title" content="Buchuda">
-  <link rel="icon" href="v/a49e1e7978/icon.svg">
-  <link rel="preload" href="v/a49e1e7978/modak.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="v/a49e1e7978/style.css">
-  <link rel="modulepreload" href="v/a49e1e7978/layout.js">
-  <link rel="modulepreload" href="v/a49e1e7978/p2p.js">
-  <link rel="modulepreload" href="v/a49e1e7978/config.js">
-  <link rel="modulepreload" href="v/a49e1e7978/avatars.js">
-  <link rel="modulepreload" href="v/a49e1e7978/sound.js">
-  <script type="module" src="v/a49e1e7978/client.js"></script>
+  <link rel="icon" href="v/f1ab365182/icon.svg">
+  <link rel="preload" href="v/f1ab365182/modak.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="v/f1ab365182/style.css">
+  <link rel="modulepreload" href="v/f1ab365182/layout.js">
+  <link rel="modulepreload" href="v/f1ab365182/p2p.js">
+  <link rel="modulepreload" href="v/f1ab365182/config.js">
+  <link rel="modulepreload" href="v/f1ab365182/avatars.js">
+  <link rel="modulepreload" href="v/f1ab365182/sound.js">
+  <script type="module" src="v/f1ab365182/client.js"></script>
 </head>
 <body>
   <main id="home" class="screen" hidden>
@@ -27,6 +27,7 @@
       <h1 class="fat">Buchuda</h1>
       <p class="lead">Dominó de dupla. Quem perde de 6 a 0 leva a buchuda para casa.</p>
       <div id="emblem"></div>
+      <div id="crew" aria-hidden="true"></div>
     </div>
     <div class="base">
     <form id="home-form">
@@ -55,6 +56,7 @@
         </div>
       </div>
     </form>
+    <section class="points"></section>
     </div>
   </main>
 
@@ -82,8 +84,10 @@
         <li>Fecha a partida quem chegar a 6 pontos. 6 a 0 é buchuda.</li>
         <li>A próxima rodada começa quando todos derem Pronto.</li>
       </ul>
+      <p class="credit">Música: <a href="https://freesound.org/people/Migfus20/sounds/586538/" target="_blank" rel="noopener">Relaxing Music</a>, de Migfus20 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</p>
     </details>
     <button class="link leave">Sair da sala</button>
+    <section class="points"></section>
     </div>
   </main>
 
@@ -101,6 +105,11 @@
       <div id="sides" hidden></div>
       <div id="hand" aria-label="Sua mão"></div>
     </footer>
+    <aside id="me"></aside>
+    <aside id="say">
+      <button id="say-toggle" type="button" aria-label="Falar com a mesa" aria-expanded="false" aria-controls="phrases"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4Z"/></svg></button>
+      <div id="phrases" role="group" aria-label="Falar com a mesa"></div>
+    </aside>
     <dialog id="result"></dialog>
   </main>
 
