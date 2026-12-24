@@ -1,0 +1,538 @@
+import { AVATARS, avatarSvg } from './avatars.js';
+import { effect, nextSoundMode, soundMode, soundsBetween } from './sound.js';
+import { MODE } from './config.js';
+import { fitChain } from './layout.js';
+import { P2PSocket, isHosting, loadPeer } from './p2p.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+
+// Armazenamento pode estar bloqueado (aba anônima); o jogo segue sem ele.
+const store = {
+  get(area, key) { try { return window[area].getItem(key); } catch { return null; } },
+  set(area, key, value) { try { window[area].setItem(key, value); } catch { /* segue sem salvar */ } },
+  drop(area, key) { try { window[area].removeItem(key); } catch { /* idem */ } },
+};
+
+let ws = null;
+let state = null;
+let session = null; // { code, token }
+let dealt = null; // última distribuição animada na mão
+let selected = null; // peça escolhida que encaixa nas duas pontas
+let turnEndsAt = null;
+let retry = 0;
+let resultTimer = null;
+let pending = null; // mensagem a enviar assim que conectar
+const tileNodes = new Map();
+
+const urlCode = () => (new URLSearchParams(location.search).get('sala') ?? '').trim().toUpperCase().slice(0, 5);
+const saved = (area, code) => store.get(area, `sala:${code}`);
+
+/* ---------- Conexão ---------- */
+
+function connect(first) {
+  pending = first;
+  ws = MODE === 'p2p' ? new P2PSocket() : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { retry = 0; ws.send(JSON.stringify(pending)); };
+  ws.onmessage = (e) => receive(JSON.parse(e.data));
+  ws.onclose = (e) => {
+    ws = null;
+    if (e.code === 4001) return toast('Este lugar foi aberto em outra aba.', true);
+    if (!session) return pending && toast('Sem conexão com o servidor. Tente de novo.');
+    toast('Conexão perdida. Reconectando…', true);
+    setTimeout(() => session && !ws && connect({ t: 'resume', ...session }), Math.min(8000, 500 * 2 ** retry++));
+  };
+}
+
+function send(msg) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function enter(msg) {
+  if (ws?.readyState === WebSocket.OPEN) send(msg);
+  else if (!ws) connect(msg);
+}
+
+function receive(msg) {
+  if (msg.t === 'joined') {
+    pending = null;
+    session = { code: msg.code, token: msg.token };
+    store.set('sessionStorage', `sala:${msg.code}`, msg.token);
+    store.set('localStorage', `sala:${msg.code}`, msg.token);
+    history.replaceState(null, '', `?sala=${msg.code}`);
+    $('toast').hidden = true;
+  } else if (msg.t === 'state') {
+    const before = state;
+    state = msg;
+    if (before) for (const [name, delay] of soundsBetween(before, state)) effect(name, delay);
+    turnEndsAt = msg.msLeft === null ? null : Date.now() + msg.msLeft;
+    selected = null;
+    render();
+  } else if (msg.t === 'left') {
+    forget();
+    history.replaceState(null, '', location.pathname);
+    render();
+  } else if (msg.t === 'info') {
+    toast(msg.msg, true);
+  } else if (msg.t === 'error') {
+    pending = null;
+    // `keep`: a sala pode voltar, então o lugar guardado fica para o botão "Voltar ao meu lugar".
+    if (msg.during === 'resume') { if (msg.keep) session = state = null; else forget(); render(); }
+    toast(msg.msg);
+  }
+}
+
+function forget() {
+  const code = session?.code ?? urlCode();
+  store.drop('sessionStorage', `sala:${code}`);
+  store.drop('localStorage', `sala:${code}`);
+  session = state = null;
+}
+
+let toastTimer;
+function toast(text, sticky = false) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  if (!sticky) toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+}
+
+/* ---------- Peças ---------- */
+
+const PIPS = {
+  0: [], 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]],
+  4: [[-1, -1], [1, 1], [-1, 1], [1, -1]], 5: [[-1, -1], [1, 1], [-1, 1], [1, -1], [0, 0]],
+  6: [[-1, -1], [1, 1], [-1, 1], [1, -1], [-1, 0], [1, 0]],
+};
+
+function tileSvg([a, b], vertical = false) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const make = (tag, attrs) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    return node;
+  };
+  const svg = make('svg', { viewBox: vertical ? '0 0 100 208' : '0 0 200 100', class: 'tile', 'aria-hidden': 'true' });
+  if (vertical) svg.append(make('rect', { x: 3, y: 11, width: 94, height: 194, rx: 16, class: 'edge' })); // espessura da pedra
+  const g = make('g', vertical ? { transform: 'translate(100 0) rotate(90)' } : {});
+  g.append(make('rect', { x: 3, y: 3, width: 194, height: 94, rx: 16 }), make('line', { x1: 100, y1: 16, x2: 100, y2: 84 }), make('circle', { cx: 100, cy: 50, r: 7, class: 'pin' }));
+  [a, b].forEach((n, half) => {
+    // As fileiras de três do 6 acompanham o comprimento da peça.
+    for (const [px, py] of PIPS[n]) {
+      const [dx, dy] = n === 6 ? [py, px] : [px, py];
+      g.append(make('circle', { cx: 50 + half * 100 + dx * 25, cy: 50 + dy * 25, r: 9.5 }));
+    }
+  });
+  svg.append(g);
+  return svg;
+}
+
+// O placar é uma pedra: cada metade mostra os pontos de uma dupla, de 0 a 6. A buchuda é a 6|0.
+function scoreTile() {
+  const us = teamOf(state.you);
+  const { points } = state.game;
+  const side = (team, label) => {
+    const node = el('span', { className: 'side' }, `${label} `, el('b', { textContent: points[team] }));
+    node.style.setProperty('--team', `var(--team-${team})`);
+    return node;
+  };
+  return el('div', { className: 'score' }, side(us, 'Nós'), tileSvg([points[us], points[1 - us]]), side(1 - us, 'Eles'));
+}
+
+const tileName = ([a, b]) => `${a} e ${b}`;
+const tileKey = ([a, b]) => (a < b ? `${a}${b}` : `${b}${a}`);
+const teamOf = (seat) => seat % 2;
+const teamColor = (seat) => `var(--team-${teamOf(seat)})`;
+const duo = (team) => state.seats.filter((_, i) => teamOf(i) === team).map((s) => s.name).join(' e ');
+
+/* ---------- Telas ---------- */
+
+let awake = null; // trava que mantém a tela do celular acesa
+async function keepAwake() {
+  const want = !!state && document.visibilityState === 'visible';
+  if (!want) { awake?.release?.(); awake = null; return; }
+  if (awake || !navigator.wakeLock) return;
+  awake = {}; // evita dois pedidos ao mesmo tempo
+  try {
+    awake = await navigator.wakeLock.request('screen');
+    awake.addEventListener('release', () => { awake = null; });
+  } catch { awake = null; }
+}
+
+function render() {
+  keepAwake();
+  const screen = !state ? 'home' : state.game ? 'table' : 'lobby';
+  for (const id of ['home', 'lobby', 'table']) $(id).hidden = id !== screen;
+  if (screen !== 'table') closeResult();
+  if (screen !== 'lobby') seated = [];
+  if (screen !== 'table') dealt = null;
+  if (screen !== 'table') document.title = 'Buchuda';
+  if (screen === 'home') renderHome();
+  if (screen === 'lobby') renderLobby();
+  if (screen === 'table') renderTable();
+}
+
+function renderHome() {
+  const code = urlCode();
+  $('join-box').hidden = !code;
+  $('create-box').hidden = !!code;
+  $('join-code').textContent = code;
+  $('resume-old').hidden = !code || !saved('localStorage', code);
+  renderAvatar();
+}
+
+let avatar = store.get('localStorage', 'avatar');
+if (!AVATARS.some((a) => a.id === avatar)) avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)].id;
+
+function renderAvatar() {
+  const { name } = AVATARS.find((a) => a.id === avatar);
+  $('avatar').replaceChildren(avatarSvg(avatar), el('span', { textContent: 'trocar' }));
+  $('avatar').setAttribute('aria-label', `Seu avatar: ${name}. Trocar`);
+  for (const b of $('avatars').children) b.setAttribute('aria-pressed', b.dataset.id === avatar);
+}
+
+function openAvatars(open) {
+  if (open && !$('avatars').children.length) {
+    $('avatars').append(...AVATARS.map(({ id, name }) => {
+      const b = el('button', { type: 'button', title: name, onclick: () => {
+        avatar = id;
+        store.set('localStorage', 'avatar', id);
+        openAvatars(false);
+        renderAvatar();
+        $('avatar').focus();
+      } }, avatarSvg(id));
+      b.dataset.id = id;
+      b.setAttribute('aria-label', name);
+      return b;
+    }));
+  }
+  $('avatars').hidden = !open;
+  $('avatar').setAttribute('aria-expanded', open);
+  renderAvatar();
+}
+
+const canShare = matchMedia('(pointer: coarse)').matches && !!navigator.share;
+let seated = []; // quem já estava na mesa, para animar só quem acabou de chegar
+
+function renderLobby() {
+  const { seats, you, code } = state;
+  const isHost = seats[you].host;
+  $('lobby-code').textContent = code;
+  // Mesma disposição da partida: você embaixo, sua dupla de frente.
+  $('lobby-seats').replaceChildren(...[2, 3, 1, 0].map((pos) => {
+    const i = (you + pos) % 4;
+    const s = seats[i];
+    const role = pos === 0 ? 'você' : pos === 2 ? 'sua dupla' : 'adversário';
+    const node = s
+      ? el('div', { className: 'seat' }, avatarSvg(s.avatar), el('span', {}, el('b', { textContent: s.name }), el('small', { textContent: s.online ? role : 'sem conexão' })))
+      : el('button', { className: 'seat', onclick: () => send({ t: 'seat', seat: i }) }, el('b', { textContent: 'Vago' }), el('small', { textContent: 'sentar aqui' }));
+    if (s?.host) node.lastChild.append(el('small', { textContent: 'comanda a sala' }));
+    node.classList.toggle('offline', !!s && !s.online);
+    node.classList.toggle('arrived', !!s && !seated.includes(s.name));
+    node.dataset.pos = pos;
+    node.style.setProperty('--team', teamColor(i));
+    return node;
+  }));
+  seated = seats.filter(Boolean).map((s) => s.name);
+  const missing = seats.filter((s) => !s).length;
+  $('lobby-hint').textContent = missing
+    ? `Quem senta de frente joga em dupla. ${missing === 1 ? 'Falta 1 pessoa' : `Faltam ${missing} pessoas`}: mande o link.`
+    : 'Mesa completa. Quem senta de frente joga em dupla.';
+  // O botão em destaque é o próximo passo: chamar gente ou começar.
+  $('share').className = missing ? 'primary' : '';
+  $('share').textContent = canShare ? 'Mandar link para os amigos' : 'Copiar link da sala';
+  $('start').className = missing ? '' : 'primary';
+  $('start').disabled = !isHost;
+  $('start').textContent = !isHost ? `Esperando ${seats.find((s) => s?.host)?.name ?? 'alguém'} começar`
+    : missing ? `Começar com ${missing} ${missing === 1 ? 'bot' : 'bots'}` : 'Começar';
+}
+
+function renderTable() {
+  const { game, seats, you } = state;
+  const myTurn = game.canAct && game.moves.length > 0;
+  if (myTurn && !$('table').classList.contains('my-turn') && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(40);
+  $('table').classList.toggle('my-turn', myTurn);
+  document.title = myTurn ? 'Sua vez! Buchuda' : 'Buchuda';
+
+  $('scores').replaceChildren(scoreTile(),
+    ...(game.stake > 1 ? [el('span', { className: 'stake', textContent: 'Vale dobrado' })] : []),
+    el('span', { className: 'tally', textContent: tallyText() }));
+
+  for (const node of document.querySelectorAll('.player')) {
+    // O próximo a jogar fica à direita, como na mesa de verdade.
+    const seat = (you + Number(node.dataset.pos)) % 4;
+    const active = game.phase === 'playing' && (game.turn === seat || game.openers.includes(seat));
+    const last = game.lastAction[seat];
+    const note = el('span', { className: 'note' });
+    if (!seats[seat].online) note.append('offline');
+    else if (active) note.append('na vez');
+    else if (last?.kind === 'pass') note.append('passou');
+    else if (last) {
+      note.append(tileSvg(last.tile));
+      note.setAttribute('role', 'img');
+      note.setAttribute('aria-label', `jogou ${tileName(last.tile)}`);
+    }
+    node.classList.toggle('turn', active);
+    node.style.setProperty('--team', teamColor(seat));
+    const backs = el('span', { className: 'backs' }, ...Array.from({ length: game.counts[seat] }, () => el('i')));
+    backs.setAttribute('role', 'img');
+    backs.setAttribute('aria-label', `${game.counts[seat]} peças`);
+    node.replaceChildren(avatarSvg(seats[seat].avatar), el('span', { className: 'who', textContent: seats[seat].name }), backs, note);
+  }
+
+  renderChain();
+  renderHand(myTurn);
+  renderStatus();
+  renderResult();
+}
+
+function renderChain() {
+  const { game } = state;
+  const area = $('chain');
+  const seen = new Set();
+  if (game.chain.length) {
+    const { clientWidth: w, clientHeight: h } = area;
+    const { placed, box, unit } = fitChain(game.chain, game.first, w, h, 38);
+    const ox = w / 2 - unit * (box.left + box.right) / 2;
+    const oy = h / 2 - unit * (box.top + box.bottom) / 2;
+    const lastTile = tileKey(game.lastTile);
+    game.chain.forEach((tile, i) => {
+      const key = tileKey(tile);
+      seen.add(key);
+      let node = tileNodes.get(key);
+      if (!node) {
+        node = tileSvg(placed[i].values);
+        tileNodes.set(key, node);
+        area.append(node);
+      }
+      const { x, y, angle } = placed[i];
+      node.classList.toggle('last', key === lastTile);
+      node.style.width = `${2 * unit}px`;
+      node.style.height = `${unit}px`;
+      node.style.transform = `translate(${ox + unit * (x - 1)}px, ${oy + unit * (y - 0.5)}px) rotate(${angle}deg)`;
+    });
+  }
+  for (const [key, node] of tileNodes) if (!seen.has(key)) { node.remove(); tileNodes.delete(key); }
+}
+
+function renderHand(myTurn) {
+  const { game } = state;
+  $('hand').classList.toggle('dealing', dealt !== game.deal && !game.chain.length);
+  dealt = game.deal;
+  $('hand').replaceChildren(...game.hand.map((tile) => {
+    const move = game.moves.find((m) => tileKey(m.tile) === tileKey(tile));
+    const b = el('button', { type: 'button', disabled: !move, onclick: () => choose(move) }, tileSvg(tile, true));
+    b.setAttribute('aria-label', `Peça ${tileName(tile)}`);
+    if (move) b.setAttribute('aria-pressed', selected !== null && tileKey(selected.tile) === tileKey(tile));
+    return b;
+  }));
+  $('sides').hidden = !(myTurn && selected);
+  if (selected) {
+    const { chain } = game;
+    const side = (s, n) => el('button', { type: 'button', className: 'primary', textContent: `Ponta ${n}`, onclick: () => playTile(selected.tile, s) });
+    $('sides').replaceChildren(side('L', chain[0][0]), side('R', chain.at(-1)[1]));
+  }
+}
+
+function choose(move) {
+  if (move.sides.length === 1) return playTile(move.tile, move.sides[0]);
+  selected = selected && tileKey(selected.tile) === tileKey(move.tile) ? null : move;
+  effect('pick');
+  renderHand(true);
+  renderStatus();
+}
+
+const playTile = (tile, side) => send({ t: 'play', tile, side });
+
+function renderStatus() {
+  const { game, seats, you } = state;
+  const mine = game.canAct;
+  const opening = game.phase === 'playing' && !game.chain.length;
+  const secs = turnEndsAt === null ? null : Math.max(0, Math.ceil((turnEndsAt - Date.now()) / 1000));
+  let text = '';
+  if (mine && !game.moves.length) text = 'Você não tem peça para jogar. Passando…';
+  else if (mine && selected) text = 'Em qual ponta?';
+  else if (mine && opening && game.openWith !== null) text = `Você sai com a bucha de ${game.openWith}`;
+  else if (mine && opening) text = game.moves[0].tile[0] === game.moves[0].tile[1] ? 'Sua dupla ganhou: saia com a bucha que quiser' : 'Ninguém da dupla tem bucha: saia com qualquer pedra';
+  else if (mine) text = 'Sua vez';
+  else if (opening) text = `${game.openers.map((s) => seats[s].name).join(' ou ')} ${game.openers.length > 1 ? 'podem sair' : 'vai sair'}`;
+  else if (game.phase === 'playing') text = `Vez de ${seats[game.turn].name}`;
+  if (opening && game.openWith !== null && game.openWith !== 6) {
+    text = `A bucha de 6 está no dorme. ${mine ? text : `${seats[game.turn].name} sai com a de ${game.openWith}`}`;
+  }
+  if (mine && game.moves.length && secs !== null && secs <= 20) text += ` (${secs}s)`;
+  $('status').classList.toggle('mine', mine);
+  if ($('status').textContent !== text) $('status').textContent = text;
+  const clock = document.getElementById('clock');
+  if (clock && secs !== null) clock.textContent = `${game.phase === 'matchEnd' ? 'Nova partida' : 'Próxima rodada'} em ${secs}s.`;
+}
+
+function closeResult() {
+  clearTimeout(resultTimer);
+  resultTimer = null;
+  if ($('result').open) $('result').close();
+}
+
+function tallyText() {
+  const { matches } = state.tally;
+  const us = teamOf(state.you);
+  return matches[0] + matches[1] ? `Partidas: ${matches[us]} a ${matches[1 - us]}` : '';
+}
+
+function renderResult() {
+  const { game, seats, you, tally } = state;
+  const dialog = $('result');
+  if (!game.result) return closeResult();
+  const { how, seat, team, value, stake, nextStake, tied, manyDoubles, outcome, left, teamLeft } = game.result;
+  const over = game.phase === 'matchEnd';
+  const us = teamOf(you);
+  const score = `${Math.max(...game.points)} a ${Math.min(...game.points)}`;
+
+  const won = team === us;
+  const winners = won ? 'Vocês' : duo(team);
+  const title = {
+    buchuda: 'Buchuda!',
+    partida: `${winners} ${won ? 'venceram' : 'ganharam'} a partida${won ? '!' : ''}`,
+  }[outcome] ?? `${winners} ganharam a rodada${won ? '!' : ''}`;
+
+  const who = seat === you ? 'Você' : seats[seat].name;
+  const deed = {
+    simples: 'bateu', bucha: 'bateu de bucha', 'la-e-lo': 'bateu lá e lô', 'la-e-lo-bucha': 'bateu lá e lô de bucha', trancado: 'trancou o jogo',
+  }[how];
+  const gained = `+${value} ${value === 1 ? 'ponto' : 'pontos'} para ${won ? 'vocês' : duo(team)}${stake > 1 ? ', porque a rodada valia dobrado' : ''}.`;
+  const reason = how !== 'trancado' ? ''
+    : tied ? `Empate em ${teamLeft[0]} pintas: perde a dupla de quem trancou. `
+      : `${won ? 'Vocês tinham' : `${duo(team)} tinham`} menos pintas na mão: ${teamLeft[team]} contra ${teamLeft[1 - team]}. `;
+  const hero = el('div', { className: 'deed' }, avatarSvg(seats[seat].avatar),
+    el('div', {}, el('strong', { textContent: `${who} ${deed}` }), el('span', { textContent: reason + gained })));
+  hero.style.setProperty('--team', teamColor(seat));
+
+  let next = '';
+  if (!over && nextStake > 1) {
+    const why = [
+      tied && 'o jogo trancou empatado',
+      manyDoubles !== null && `${manyDoubles === you ? 'você' : seats[manyDoubles].name} saiu com 4 buchas ou mais`,
+    ].filter(Boolean).join(' e ');
+    next = el('div', { className: 'next' }, el('strong', { textContent: 'A próxima vale dobrado' }), el('span', { textContent: `Porque ${why}.` }));
+  } else if (over) {
+    const n = tally.buchudas[team];
+    next = el('p', { textContent: [`Terminou em ${score}.`, n ? `${n} ${n === 1 ? 'buchuda' : 'buchudas'} dessa dupla nesta sala.` : ''].join(' ') });
+  }
+
+  const actions = el('div', { className: 'actions' });
+  if (over && seats[you].host) {
+    actions.append(
+      el('button', { className: 'primary', textContent: 'Começar nova partida', onclick: () => send({ t: 'start' }) }),
+      el('button', { textContent: 'Voltar à sala', onclick: () => send({ t: 'lobby' }) }),
+    );
+  } else if (!over) {
+    const done = seats[you].ready;
+    const waiting = seats.filter((s) => s.online && !s.ready).map((s) => s.name);
+    actions.append(
+      el('button', { className: done ? '' : 'primary', disabled: done, textContent: done ? 'Você está pronto' : 'Pronto', onclick: () => send({ t: 'ready' }) }),
+      el('span', { className: 'waiting', textContent: done ? `Esperando ${waiting.join(', ')}.` : `${team === us ? 'Sua dupla sai' : `${duo(team)} saem`} na próxima.` }),
+    );
+  }
+  actions.append(el('small', { id: 'clock' }));
+
+  const row = (label, tiles, face) => el('div', { className: 'left' }, el('b', {}, ...(face ? [avatarSvg(face)] : []), label), ...tiles.map((t) => tileSvg(t, true)));
+  dialog.classList.toggle('buchuda', outcome === 'buchuda');
+  dialog.replaceChildren(
+    el('h2', { textContent: title, className: outcome === 'buchuda' ? 'fat' : '' }),
+    hero,
+    scoreTile(),
+    next,
+    actions,
+    el('div', { className: 'hands' },
+      ...game.reveal.map((hand, i) => row(`${seats[i].name}: ${hand.length ? left[i] : 'bateu'}`, hand, seats[i].avatar)),
+      row('Dorme', game.dorme)),
+  );
+  renderStatus();
+  // A pausa deixa ver a última peça cair na mesa.
+  if (!dialog.open) resultTimer ??= setTimeout(() => dialog.showModal(), 1500);
+}
+
+/* ---------- Eventos ---------- */
+
+$('home-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('name').value.trim();
+  store.set('localStorage', 'nome', name);
+  store.set('localStorage', 'avatar', avatar);
+  // Enter no campo de código deve entrar na sala, não criar outra.
+  const typed = $('code').value.trim();
+  const action = urlCode() ? 'join' : typed ? 'code' : e.submitter?.value;
+  if (action === 'join') return enter({ t: 'join', name, avatar, code: urlCode() });
+  if (e.submitter?.value === 'code' && !typed) return toast('Digite o código da sala.');
+  if (action === 'code') return enter({ t: 'join', name, avatar, code: typed });
+  enter({ t: 'create', name, avatar });
+});
+$('go-create').onclick = () => { history.replaceState(null, '', location.pathname); renderHome(); };
+$('resume-old').onclick = () => enter({ t: 'resume', code: urlCode(), token: saved('localStorage', urlCode()) });
+$('start').onclick = () => send({ t: 'start' });
+$('share').onclick = async () => {
+  const url = `${location.origin}${location.pathname}?sala=${state.code}`;
+  if (canShare) {
+    try { return await navigator.share({ title: 'Buchuda', text: 'Bora jogar dominó? Entra na minha sala:', url }); }
+    catch (err) { if (err.name === 'AbortError') return; } // sem folha de compartilhar: copia
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    $('share').textContent = 'Link copiado';
+    setTimeout(() => { $('share').textContent = 'Copiar link da sala'; }, 2000);
+  } catch {
+    prompt('Copie o link da sala:', url); // sem HTTPS o navegador bloqueia a área de transferência
+  }
+};
+for (const b of document.querySelectorAll('.leave')) {
+  b.onclick = () => {
+    if (state.game && state.game.phase !== 'matchEnd' && !confirm(isHosting() ? 'Sair da partida? Você criou a sala, então ela fecha para todos.' : 'Sair da partida? Um bot fica no seu lugar.')) return;
+    send({ t: 'leave' });
+  };
+}
+$('result').addEventListener('cancel', (e) => e.preventDefault());
+new ResizeObserver(() => { if (state?.game) renderChain(); }).observe($('board'));
+setInterval(() => { if (state?.game) renderStatus(); }, 500);
+
+$('avatar').onclick = () => openAvatars($('avatars').hidden);
+const SOUND = {
+  tudo: ['Música e sons ligados', 'M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z'],
+  efeitos: ['Só os sons do jogo', 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5ZM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11'],
+  mudo: ['Tudo mudo', 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5ZM16 9.5l5 5M21 9.5l-5 5'],
+};
+function renderSound() {
+  const [label, path] = SOUND[soundMode()];
+  for (const b of document.querySelectorAll('.sound')) {
+    b.querySelector('path').setAttribute('d', path);
+    b.setAttribute('aria-label', `Som: ${label}. Trocar`);
+  }
+}
+for (const b of document.querySelectorAll('.theme')) {
+  b.onclick = () => window.toggleTheme();
+  const sound = b.cloneNode();
+  sound.className = 'theme sound';
+  const svg = b.querySelector('svg').cloneNode();
+  svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+  sound.append(svg);
+  sound.onclick = () => { nextSoundMode(); renderSound(); toast(SOUND[soundMode()][0]); };
+  b.before(sound);
+}
+renderSound();
+document.addEventListener('visibilitychange', keepAwake);
+$('emblem').append(tileSvg([6, 0]));
+$('name').value = store.get('localStorage', 'nome') ?? '';
+const mine = urlCode() && saved('sessionStorage', urlCode());
+if (mine) {
+  session = { code: urlCode(), token: mine };
+  connect({ t: 'resume', ...session });
+  toast('Voltando para a sua partida…', true);
+  // A sala pode demorar ou não existir mais: a tela nunca fica vazia esperando por ela.
+  setTimeout(() => { if (!state) render(); }, 1500);
+} else {
+  render();
+}
+if (MODE === 'p2p') loadPeer().catch(() => { /* tenta de novo ao entrar numa sala */ });
