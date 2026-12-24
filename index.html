@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d3b3e">
+  <meta name="theme-color" content="#f59db8">
   <title>Buchuda</title>
   <link rel="icon" href="icon.svg">
+  <link rel="preload" href="modak.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <link rel="modulepreload" href="layout.js">
   <link rel="modulepreload" href="p2p.js">
@@ -14,9 +15,13 @@
 </head>
 <body>
   <main id="home" class="screen" hidden>
-    <h1>Buchuda</h1>
-    <p class="lead">Dominó de dupla, 6 pedras para cada um. Crie a sala, mande o link e jogue.</p>
-    <form id="home-form" class="card">
+    <div class="wall">
+      <h1 class="fat">Buchuda</h1>
+      <p class="lead">Dominó de dupla. Quem perde de 6 a 0 leva a buchuda para casa.</p>
+      <div id="emblem"></div>
+    </div>
+    <div class="base">
+    <form id="home-form" >
       <label for="name">Seu nome</label>
       <input id="name" maxlength="16" autocomplete="nickname" required>
 
@@ -36,17 +41,21 @@
         </div>
       </div>
     </form>
+    </div>
   </main>
 
   <main id="lobby" class="screen" hidden>
+    <div class="wall">
     <div id="lobby-table">
       <h1>Sala <span id="lobby-code"></span></h1>
       <div id="lobby-seats"></div>
     </div>
+    </div>
+    <div class="base">
     <p id="lobby-hint"></p>
     <button id="share">Copiar link da sala</button>
     <button id="start">Começar</button>
-    <details class="card">
+    <details>
       <summary>Regras</summary>
       <ul>
         <li>Duas duplas, 6 pedras para cada jogador e 4 no dorme. Ninguém compra: sem pedra, passa.</li>
@@ -60,6 +69,7 @@
       </ul>
     </details>
     <button class="link leave">Sair da sala</button>
+    </div>
   </main>
 
   <main id="table" hidden>

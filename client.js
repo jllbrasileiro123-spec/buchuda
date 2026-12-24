@@ -19,6 +19,7 @@ const store = {
 let ws = null;
 let state = null;
 let session = null; // { code, token }
+let dealt = null; // última distribuição animada na mão
 let selected = null; // peça escolhida que encaixa nas duas pontas
 let turnEndsAt = null;
 let retry = 0;
@@ -111,9 +112,10 @@ function tileSvg([a, b], vertical = false) {
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
     return node;
   };
-  const svg = make('svg', { viewBox: vertical ? '0 0 100 200' : '0 0 200 100', class: 'tile', 'aria-hidden': 'true' });
+  const svg = make('svg', { viewBox: vertical ? '0 0 100 208' : '0 0 200 100', class: 'tile', 'aria-hidden': 'true' });
+  if (vertical) svg.append(make('rect', { x: 3, y: 11, width: 94, height: 194, rx: 16, class: 'edge' })); // espessura da pedra
   const g = make('g', vertical ? { transform: 'translate(100 0) rotate(90)' } : {});
-  g.append(make('rect', { x: 3, y: 3, width: 194, height: 94, rx: 16 }), make('line', { x1: 100, y1: 16, x2: 100, y2: 84 }));
+  g.append(make('rect', { x: 3, y: 3, width: 194, height: 94, rx: 16 }), make('line', { x1: 100, y1: 16, x2: 100, y2: 84 }), make('circle', { cx: 100, cy: 50, r: 7, class: 'pin' }));
   [a, b].forEach((n, half) => {
     // As fileiras de três do 6 acompanham o comprimento da peça.
     for (const [px, py] of PIPS[n]) {
@@ -123,6 +125,18 @@ function tileSvg([a, b], vertical = false) {
   });
   svg.append(g);
   return svg;
+}
+
+// O placar é uma pedra: cada metade mostra os pontos de uma dupla, de 0 a 6. A buchuda é a 6|0.
+function scoreTile() {
+  const us = teamOf(state.you);
+  const { points } = state.game;
+  const side = (team, label) => {
+    const node = el('span', { className: 'side' }, `${label} `, el('b', { textContent: points[team] }));
+    node.style.setProperty('--team', `var(--team-${team})`);
+    return node;
+  };
+  return el('div', { className: 'score' }, side(us, 'Nós'), tileSvg([points[us], points[1 - us]]), side(1 - us, 'Eles'));
 }
 
 const tileName = ([a, b]) => `${a} e ${b}`;
@@ -138,6 +152,7 @@ function render() {
   for (const id of ['home', 'lobby', 'table']) $(id).hidden = id !== screen;
   if (screen !== 'table') closeResult();
   if (screen !== 'lobby') seated = [];
+  if (screen !== 'table') dealt = null;
   if (screen !== 'table') document.title = 'Buchuda';
   if (screen === 'home') renderHome();
   if (screen === 'lobby') renderLobby();
@@ -192,11 +207,7 @@ function renderTable() {
   $('table').classList.toggle('my-turn', myTurn);
   document.title = myTurn ? 'Sua vez! Buchuda' : 'Buchuda';
 
-  $('scores').replaceChildren(...[teamOf(you), 1 - teamOf(you)].map((team, i) => {
-    const node = el('span', {}, i ? 'Eles ' : 'Nós ', el('b', { textContent: game.points[team] }));
-    node.style.setProperty('--team', `var(--team-${team})`);
-    return node;
-  }), el('span', { textContent: 'até 6' }),
+  $('scores').replaceChildren(scoreTile(),
     ...(game.stake > 1 ? [el('span', { className: 'stake', textContent: 'Vale dobrado' })] : []),
     el('span', { className: 'tally', textContent: tallyText() }));
 
@@ -251,6 +262,8 @@ function renderChain() {
 
 function renderHand(myTurn) {
   const { game } = state;
+  $('hand').classList.toggle('dealing', dealt !== game.deal && !game.chain.length);
+  dealt = game.deal;
   $('hand').replaceChildren(...game.hand.map((tile) => {
     const move = game.moves.find((m) => tileKey(m.tile) === tileKey(tile));
     const b = el('button', { type: 'button', disabled: !move, onclick: () => choose(move) }, tileSvg(tile, true));
@@ -375,12 +388,15 @@ function renderResult() {
   actions.append(el('small', { id: 'clock' }));
 
   const row = (label, tiles) => el('div', { className: 'left' }, el('b', { textContent: label }), ...tiles.map((t) => tileSvg(t, true)));
+  dialog.classList.toggle('buchuda', outcome === 'buchuda');
   dialog.replaceChildren(
-    el('h2', { textContent: title }),
+    el('h2', { textContent: title, className: ['buchuda', 'quebra'].includes(outcome) ? 'fat' : '' }),
+    scoreTile(),
     el('p', { textContent: lines.join(' ') }),
     actions,
-    ...game.reveal.map((hand, i) => row(`${seats[i].name}: ${hand.length ? left[i] : 'bateu'}`, hand)),
-    row('Dorme', game.dorme),
+    el('div', { className: 'hands' },
+      ...game.reveal.map((hand, i) => row(`${seats[i].name}: ${hand.length ? left[i] : 'bateu'}`, hand)),
+      row('Dorme', game.dorme)),
   );
   renderStatus();
   // A pausa deixa ver a última peça cair na mesa.
@@ -424,6 +440,7 @@ $('result').addEventListener('cancel', (e) => e.preventDefault());
 new ResizeObserver(() => { if (state?.game) renderChain(); }).observe($('board'));
 setInterval(() => { if (state?.game) renderStatus(); }, 500);
 
+$('emblem').append(tileSvg([6, 0]));
 $('name').value = store.get('localStorage', 'nome') ?? '';
 const mine = urlCode() && saved('sessionStorage', urlCode());
 if (mine) {
