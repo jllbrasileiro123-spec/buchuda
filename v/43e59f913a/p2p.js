@@ -22,7 +22,7 @@ let library = null;
 export function loadPeer() {
   library ??= new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = 'peerjs.min.js';
+    script.src = new URL('peerjs.min.js', import.meta.url).href;
     script.onload = () => resolve(window.Peer);
     script.onerror = () => { library = null; script.remove(); reject(new Error('peerjs')); };
     document.head.append(script);
