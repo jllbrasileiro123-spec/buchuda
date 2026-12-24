@@ -1,0 +1,316 @@
+// Salas: assentos, reconexão, temporizadores e distribuição do estado.
+import { randomInt, randomToken } from './random.js';
+import { RuleError, SEATS, legalMoves, newMatch, nextRound, pass, play, teamOf, viewFor } from './game.js';
+import { chooseMove } from './bot.js';
+
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem I, L, O, 0 e 1
+const BOT_NAMES = ['Bot Tião', 'Bot Zefa', 'Bot Nando', 'Bot Cida'];
+const MAX_ROOMS = 500;
+
+export const DEFAULT_TIMING = {
+  bot: 1300,
+  pass: 1400,
+  turn: 60_000, // humano conectado; depois disso o bot joga por ele
+  offline: 12_000, // humano desconectado
+  nextRound: 25_000, // tempo para a dupla vencedora escolher a bucha
+  botChoice: 7000, // quando a dupla vencedora só tem bots
+  nextMatch: 15_000,
+  lobbyGrace: 60_000,
+  emptyRoom: 10 * 60_000,
+};
+
+export const randomCode = () => Array.from({ length: 5 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
+
+export class Rooms {
+  // `onChange` recebe a sala a cada mudança; o modo p2p usa para salvar a partida.
+  constructor(timing = {}, onChange = null) {
+    this.onChange = onChange;
+    this.timing = { ...DEFAULT_TIMING, ...timing };
+    this.rooms = new Map();
+  }
+
+  // Porta de entrada das mensagens, vindas do WebSocket ou de outro navegador.
+  receive(client, msg, code) {
+    try {
+      if (client.room) client.room.handle(client, msg);
+      else if (msg.t === 'create') this.create(client, msg, code);
+      else if (msg.t === 'join') this.join(client, msg);
+      else if (msg.t === 'resume') this.resume(client, msg);
+      else throw new RuleError('Entre em uma sala primeiro.');
+    } catch (err) {
+      if (!(err instanceof RuleError)) throw err;
+      client.send({ t: 'error', msg: err.message, during: String(msg.t) });
+    }
+  }
+
+  create(client, { name }, code) {
+    if (this.rooms.size >= MAX_ROOMS) throw new RuleError('Servidor cheio. Tente mais tarde.');
+    const who = cleanName(name);
+    code ??= randomCode();
+    while (this.rooms.has(code)) code = randomCode();
+    this.open(code).sit(client, who);
+  }
+
+  open(code) {
+    const room = new Room(code, this.timing, () => this.rooms.delete(code), this.onChange);
+    this.rooms.set(code, room);
+    return room;
+  }
+
+  restore(data) {
+    this.open(data.code).load(data);
+  }
+
+  close() {
+    for (const room of [...this.rooms.values()]) room.destroy();
+  }
+
+  join(client, { code, name }) {
+    this.find(code).sit(client, cleanName(name));
+  }
+
+  resume(client, { code, token }) {
+    this.find(code).resume(client, token);
+  }
+
+  find(code) {
+    const room = typeof code === 'string' && this.rooms.get(code.trim().toUpperCase());
+    if (!room) throw new RuleError('Sala não encontrada. Confira o código.');
+    return room;
+  }
+}
+
+function cleanName(name) {
+  const text = typeof name === 'string'
+    ? [...name.normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, 16).join('')
+    : '';
+  if (!text) throw new RuleError('Digite seu nome.');
+  return text;
+}
+
+class Room {
+  constructor(code, timing, onEmpty, onChange) {
+    Object.assign(this, { code, timing, onEmpty, onChange });
+    this.seats = Array(SEATS).fill(null); // { name, token, client, bot, graceTimer }
+    this.host = null; // token
+    this.owner = null; // token de quem criou a sala; não muda
+    this.game = null;
+    this.tally = { matches: [0, 0], buchudas: [0, 0] }; // partidas vencidas nesta sala
+    this.timer = null;
+    this.deadline = null;
+    this.emptyTimer = null;
+  }
+
+  sit(client, name) {
+    let seat = this.seats.indexOf(null);
+    if (seat < 0) seat = this.seats.findIndex((s) => s.bot); // quem chega atrasado assume um bot
+    if (seat < 0) throw new RuleError('A mesa já tem 4 jogadores.');
+    const player = { name, token: randomToken(), client: null, bot: false };
+    this.seats[seat] = player;
+    this.host ??= player.token;
+    this.owner ??= player.token;
+    this.attach(client, player);
+  }
+
+  resume(client, token) {
+    const player = typeof token === 'string' && this.seats.find((s) => s && !s.bot && s.token === token);
+    if (!player) throw new RuleError('Seu lugar nesta sala não existe mais.');
+    this.attach(client, player);
+  }
+
+  attach(client, player) {
+    clearTimeout(player.graceTimer);
+    clearTimeout(this.emptyTimer);
+    this.emptyTimer = null;
+    const old = player.client;
+    player.client = client;
+    client.room = this;
+    client.player = player;
+    if (old && old !== client) {
+      old.room = old.player = null;
+      old.close(4001, 'Aberto em outra aba');
+    }
+    client.send({ t: 'joined', code: this.code, token: player.token });
+    this.update();
+  }
+
+  snapshot() {
+    const { code, host, owner, game, tally } = this;
+    return { code, host, owner, game, tally, seats: this.seats.map((s) => s && { name: s.name, token: s.token, bot: s.bot }) };
+  }
+
+  // Volta de um snapshot com todo mundo desconectado, esperando cada um retomar o lugar.
+  load({ host, owner, game, tally, seats }) {
+    Object.assign(this, { host, owner, game, tally });
+    this.seats = seats.map((s) => s && { ...s, client: null });
+    if (game) return;
+    for (const s of this.seats) if (s) s.graceTimer = setTimeout(() => this.remove(s), this.timing.lobbyGrace);
+  }
+
+  // Conexão caiu: o lugar continua reservado.
+  detach(client) {
+    const { player } = client;
+    if (!player || player.client !== client) return;
+    player.client = null;
+    client.room = client.player = null;
+    if (!this.game) {
+      player.graceTimer = setTimeout(() => this.remove(player), this.timing.lobbyGrace);
+    }
+    this.update();
+  }
+
+  leave(client) {
+    const { player } = client;
+    client.room = client.player = null;
+    client.send({ t: 'left' });
+    this.remove(player);
+  }
+
+  remove(player) {
+    const seat = this.seats.indexOf(player);
+    if (seat < 0) return;
+    clearTimeout(player.graceTimer);
+    this.seats[seat] = this.game ? makeBot(seat) : null;
+    this.update();
+  }
+
+  handle(client, msg) {
+    const seat = this.seats.indexOf(client.player);
+    switch (msg.t) {
+      case 'leave':
+        return this.leave(client);
+      case 'play':
+        if (!this.game) throw new RuleError('A partida ainda não começou.');
+        if (!isTile(msg.tile) || !['L', 'R'].includes(msg.side)) throw new RuleError('Jogada inválida.');
+        this.playTile(seat, msg.tile, msg.side);
+        return this.update();
+      case 'next':
+        if (this.game?.phase !== 'roundEnd') return;
+        if (this.game.chooser !== teamOf(seat)) {
+          throw new RuleError('Quem escolhe a bucha é a dupla vencedora.');
+        }
+        nextRound(this.game, msg.double);
+        return this.update();
+      case 'seat':
+        if (this.game) throw new RuleError('Não dá para trocar de lugar durante a partida.');
+        if (!Number.isInteger(msg.seat) || msg.seat < 0 || msg.seat >= SEATS) throw new RuleError('Lugar inválido.');
+        if (this.seats[msg.seat]) throw new RuleError('Esse lugar já está ocupado.');
+        this.seats[msg.seat] = this.seats[seat];
+        this.seats[seat] = null;
+        return this.update();
+      case 'start':
+        this.requireHost(client);
+        if (this.game && this.game.phase !== 'matchEnd') return;
+        this.seats = this.seats.map((s, i) => s ?? makeBot(i));
+        for (const s of this.seats) clearTimeout(s.graceTimer);
+        this.game = newMatch();
+        return this.update();
+      case 'lobby':
+        this.requireHost(client);
+        if (this.game?.phase !== 'matchEnd') return;
+        this.game = null;
+        this.seats = this.seats.map((s) => (s.bot || !s.client ? null : s));
+        return this.update();
+      default:
+        throw new RuleError('Comando desconhecido.');
+    }
+  }
+
+  playTile(seat, tile, side) {
+    play(this.game, seat, tile, side);
+    const { result } = this.game;
+    if (this.game.phase !== 'matchEnd') return;
+    this.tally.matches[result.team]++;
+    if (result.outcome === 'buchuda') this.tally.buchudas[result.team]++;
+  }
+
+  requireHost(client) {
+    if (client.player.token !== this.host) throw new RuleError('Só quem comanda a sala pode fazer isso.');
+  }
+
+  update() {
+    const humans = this.seats.filter((s) => s && !s.bot);
+    const online = humans.filter((s) => s.client);
+    if (humans.length === 0) return this.destroy();
+    if (online.length && !online.some((s) => s.token === this.host)) this.host = online[0].token;
+    if (online.length === 0) {
+      // Ninguém olhando: congela a partida e descarta a sala se ninguém voltar.
+      clearTimeout(this.timer);
+      this.deadline = null;
+      this.emptyTimer ??= setTimeout(() => this.destroy(), this.timing.emptyRoom);
+      return;
+    }
+    this.schedule();
+    this.broadcast();
+  }
+
+  destroy() {
+    clearTimeout(this.timer);
+    clearTimeout(this.emptyTimer);
+    for (const s of this.seats) if (s) clearTimeout(s.graceTimer);
+    this.onEmpty();
+  }
+
+  // Um único timer por sala, amarrado à situação atual. Só reinicia quando ela muda de fato,
+  // para que uma reconexão alheia não dê tempo extra a quem está na vez.
+  schedule() {
+    const g = this.game;
+    let key = null;
+    let delay = 0;
+    let action = null;
+    if (g?.phase === 'playing') {
+      const seat = g.turn;
+      const s = this.seats[seat];
+      if (legalMoves(g, seat).length === 0) {
+        [key, delay, action] = ['pass', this.timing.pass, () => pass(g, seat)];
+      } else {
+        const kind = s.bot ? 'bot' : s.client ? 'turn' : 'offline';
+        [key, delay, action] = [kind, this.timing[kind], () => {
+          const move = chooseMove(viewFor(g, seat), seat);
+          this.playTile(seat, move.tile, move.side);
+        }];
+      }
+      key += `:${g.deal}:${g.chain.length}:${seat}`;
+    } else if (g?.phase === 'roundEnd') {
+      const humanChooser = this.seats.some((s, i) => teamOf(i) === g.chooser && s.client);
+      [key, delay, action] = [`next:${g.deal}:${humanChooser}`,
+        this.timing[humanChooser ? 'nextRound' : 'botChoice'], () => nextRound(g, 6)];
+    } else if (g?.phase === 'matchEnd') {
+      [key, delay, action] = [`match:${g.deal}`, this.timing.nextMatch, () => { this.game = newMatch(); }];
+    }
+    if (key !== null && key === this.timerKey && this.deadline !== null) return;
+    clearTimeout(this.timer);
+    this.timerKey = key;
+    this.deadline = key === null ? null : Date.now() + delay;
+    if (key === null) return;
+    this.timer = setTimeout(() => {
+      this.deadline = null;
+      action();
+      this.update();
+    }, delay);
+  }
+
+  broadcast() {
+    this.onChange?.(this);
+    const seats = this.seats.map((s) => s && {
+      name: s.name, bot: s.bot, online: s.bot || !!s.client, host: s.token === this.host,
+    });
+    this.seats.forEach((s, seat) => {
+      s?.client?.send({
+        t: 'state',
+        code: this.code,
+        tally: this.tally,
+        you: seat,
+        seats,
+        msLeft: this.deadline === null ? null : Math.max(0, this.deadline - Date.now()),
+        game: this.game && viewFor(this.game, seat),
+      });
+    });
+  }
+}
+
+function makeBot(seat) {
+  return { name: BOT_NAMES[seat], token: null, client: null, bot: true };
+}
+
+const isTile = (t) => Array.isArray(t) && t.length === 2 && t.every((n) => Number.isInteger(n) && n >= 0 && n <= 6);
