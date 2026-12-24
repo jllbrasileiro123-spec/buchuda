@@ -1,5 +1,5 @@
 music.mp3       "Relaxing Music", de Migfus20. Licença CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
                 https://freesound.org/people/Migfus20/sounds/586538/  Sem alterações; versão MP3 do Freesound.
-sound-play.mp3  "dom_play.mp3", de UnycodeAdmin. CC0. https://freesound.org/people/UnycodeAdmin/sounds/705347/
+sound-tap.mp3   "Piece Placement.mp3", de el_boss. CC0. https://freesound.org/people/el_boss/sounds/546119/
 sound-deal.mp3  "domino_ruffle.mp3", de UnycodeAdmin. CC0. https://freesound.org/people/UnycodeAdmin/sounds/705350/
 sound-win.mp3   "WinMutedGuitar.wav", de Fupicat. CC0. https://freesound.org/people/Fupicat/sounds/521646/
