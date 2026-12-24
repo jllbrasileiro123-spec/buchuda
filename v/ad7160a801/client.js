@@ -106,47 +106,24 @@ const PIPS = {
   6: [[-1, -1], [1, 1], [-1, 1], [1, -1], [-1, 0], [1, 0]],
 };
 
-// `angle` é quanto o CSS vai girar a pedra: a luz vem sempre de cima da tela, então a espessura,
-// os furos e o brilho são desenhados na direção contrária ao giro.
-function tileSvg([a, b], vertical = false, angle = 0) {
+function tileSvg([a, b], vertical = false) {
   const NS = 'http://www.w3.org/2000/svg';
   const make = (tag, attrs) => {
     const node = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
     return node;
   };
-  const turned = (((angle + (vertical ? 90 : 0)) % 360) + 360) % 360;
-  const down = (deg) => [Math.round(Math.sin(deg * Math.PI / 180)), Math.round(Math.cos(deg * Math.PI / 180))];
-  const [lx, ly] = down(turned);
-  const svg = make('svg', { viewBox: vertical ? '0 0 100 200' : '0 0 200 100', class: 'tile', 'aria-hidden': 'true' });
-  const [ex, ey] = down(((angle % 360) + 360) % 360);
-  svg.style.setProperty('--ex', ex);
-  svg.style.setProperty('--ey', ey);
+  const svg = make('svg', { viewBox: vertical ? '0 0 100 208' : '0 0 200 100', class: 'tile', 'aria-hidden': 'true' });
+  if (vertical) svg.append(make('rect', { x: 3, y: 11, width: 94, height: 194, rx: 16, class: 'edge' })); // espessura da pedra
   const g = make('g', vertical ? { transform: 'translate(100 0) rotate(90)' } : {});
-  const face = { x: 0, y: 0, width: 200, height: 100, rx: 15 };
-  // Furo: borda de baixo clara, fundo escuro e sombra da borda de cima.
-  const hole = (cx, cy, r) => [
-    make('circle', { cx: cx + lx * 2.4, cy: cy + ly * 2.4, r, class: 'rim' }),
-    make('circle', { cx, cy, r, class: 'pip' }),
-    make('circle', { cx: cx + lx * 2.6, cy: cy + ly * 2.6, r: r * 0.68, class: 'floor' }),
-  ];
-  g.append(
-    make('rect', { ...face, class: 'face' }),
-    make('rect', { ...face, fill: `url(#shade-${turned})` }),
-    make('line', { x1: 100 + lx * 2.5, y1: 14 + ly * 2.5, x2: 100 + lx * 2.5, y2: 86 + ly * 2.5, class: 'groove-light' }),
-    make('line', { x1: 100, y1: 14, x2: 100, y2: 86, class: 'groove' }),
-    make('circle', { cx: 100 + lx * 1.6, cy: 50 + ly * 1.6, r: 7.5, class: 'pin-shadow' }),
-    make('circle', { cx: 100, cy: 50, r: 7.5, class: 'pin' }),
-    make('circle', { cx: 100 - lx * 2.4, cy: 50 - ly * 2.4, r: 2.6, class: 'pin-light' }),
-  );
+  g.append(make('rect', { x: 3, y: 3, width: 194, height: 94, rx: 16 }), make('line', { x1: 100, y1: 16, x2: 100, y2: 84 }), make('circle', { cx: 100, cy: 50, r: 7, class: 'pin' }));
   [a, b].forEach((n, half) => {
     // As fileiras de três do 6 acompanham o comprimento da peça.
     for (const [px, py] of PIPS[n]) {
       const [dx, dy] = n === 6 ? [py, px] : [px, py];
-      g.append(...hole(50 + half * 100 + dx * 25, 50 + dy * 25, 10));
+      g.append(make('circle', { cx: 50 + half * 100 + dx * 25, cy: 50 + dy * 25, r: 9.5 }));
     }
   });
-  g.append(make('rect', { x: 2.5, y: 2.5, width: 195, height: 95, rx: 13, class: 'ring' }));
   svg.append(g);
   return svg;
 }
@@ -316,28 +293,21 @@ function renderChain() {
   const seen = new Set();
   if (game.chain.length) {
     const { clientWidth: w, clientHeight: h } = area;
-    const { placed, box, unit } = fitChain(game.chain, game.first, w * 0.88, h, 38); // a mesa inclinada alarga a parte de baixo
+    const { placed, box, unit } = fitChain(game.chain, game.first, w, h, 38);
     const ox = w / 2 - unit * (box.left + box.right) / 2;
     const oy = h / 2 - unit * (box.top + box.bottom) / 2;
     const lastTile = tileKey(game.lastTile);
     game.chain.forEach((tile, i) => {
       const key = tileKey(tile);
       seen.add(key);
-      const { x, y, angle } = placed[i];
       let node = tileNodes.get(key);
       if (!node) {
-        node = tileSvg(placed[i].values, false, angle);
+        node = tileSvg(placed[i].values);
         tileNodes.set(key, node);
         area.append(node);
-      } else if (node.dataset.angle !== String(angle)) {
-        const fresh = tileSvg(placed[i].values, false, angle);
-        node.replaceChildren(...fresh.childNodes);
-        for (const v of ['--ex', '--ey']) node.style.setProperty(v, fresh.style.getPropertyValue(v));
       }
-      node.dataset.angle = angle;
-      node.style.setProperty('--t', `${unit * 0.055}px`);
+      const { x, y, angle } = placed[i];
       node.classList.toggle('last', key === lastTile);
-      node.style.zIndex = Math.round((y - box.top) * 10); // a pedra da frente cobre a lateral da de trás
       node.style.width = `${2 * unit}px`;
       node.style.height = `${unit}px`;
       node.style.transform = `translate(${ox + unit * (x - 1)}px, ${oy + unit * (y - 0.5)}px) rotate(${angle}deg)`;
