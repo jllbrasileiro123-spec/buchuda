@@ -6,19 +6,19 @@
   <meta name="theme-color" content="#f59db8">
   <title>Buchuda</title>
   <meta name="description" content="Dominó online em duplas. Crie a sala, mande o link e jogue.">
-  <script src="v/00a24e7efe/theme.js"></script>
+  <script src="v/09aa67127f/theme.js"></script>
   <link rel="manifest" href="buchuda.webmanifest">
   <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="apple-mobile-web-app-title" content="Buchuda">
-  <link rel="icon" href="v/00a24e7efe/icon.svg">
-  <link rel="preload" href="v/00a24e7efe/modak.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="v/00a24e7efe/style.css">
-  <link rel="modulepreload" href="v/00a24e7efe/layout.js">
-  <link rel="modulepreload" href="v/00a24e7efe/p2p.js">
-  <link rel="modulepreload" href="v/00a24e7efe/config.js">
-  <link rel="modulepreload" href="v/00a24e7efe/avatars.js">
-  <link rel="modulepreload" href="v/00a24e7efe/sound.js">
-  <script type="module" src="v/00a24e7efe/client.js"></script>
+  <link rel="icon" href="v/09aa67127f/icon.svg">
+  <link rel="preload" href="v/09aa67127f/modak.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="v/09aa67127f/style.css">
+  <link rel="modulepreload" href="v/09aa67127f/layout.js">
+  <link rel="modulepreload" href="v/09aa67127f/p2p.js">
+  <link rel="modulepreload" href="v/09aa67127f/config.js">
+  <link rel="modulepreload" href="v/09aa67127f/avatars.js">
+  <link rel="modulepreload" href="v/09aa67127f/sound.js">
+  <script type="module" src="v/09aa67127f/client.js"></script>
 </head>
 <body>
   <main id="home" class="screen" hidden>
@@ -73,8 +73,11 @@
     <button id="share">Copiar link da sala</button>
     <button id="start">Começar</button>
     <div id="lobby-chat"></div>
-    <details>
-      <summary>Regras</summary>
+    <div class="pair">
+      <button id="rules-toggle" type="button" aria-expanded="false" aria-controls="rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.5v13c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2v-13C17 4.500 14 5 12 6.500ZM12 6.500v13"/></svg>Regras</button>
+      <button type="button" class="leave"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M10 12h10M16 8l4 4-4 4"/></svg>Sair da sala</button>
+    </div>
+    <div id="rules" hidden>
       <ul>
         <li>Duas duplas, 6 pedras para cada jogador e 4 no dorme. Ninguém compra: sem pedra, passa.</li>
         <li>A primeira rodada sai com a bucha de sena. Se ela estiver no dorme, vale a próxima abaixo.</li>
@@ -87,8 +90,7 @@
         <li>A próxima rodada começa quando todos derem Pronto.</li>
       </ul>
       <p class="credit">Música: <a href="https://freesound.org/people/Migfus20/sounds/586538/" target="_blank" rel="noopener">Relaxing Music</a>, de Migfus20 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</p>
-    </details>
-    <button class="link leave">Sair da sala</button>
+    </div>
     <section class="points"></section>
     </div>
   </main>
