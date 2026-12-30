@@ -6,19 +6,19 @@
   <meta name="theme-color" content="#f59db8">
   <title>Buchuda</title>
   <meta name="description" content="Dominó online em duplas. Crie a sala, mande o link e jogue.">
-  <script src="v/09aa67127f/theme.js"></script>
+  <script src="v/bd8ff4653a/theme.js"></script>
   <link rel="manifest" href="buchuda.webmanifest">
   <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="apple-mobile-web-app-title" content="Buchuda">
-  <link rel="icon" href="v/09aa67127f/icon.svg">
-  <link rel="preload" href="v/09aa67127f/modak.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="v/09aa67127f/style.css">
-  <link rel="modulepreload" href="v/09aa67127f/layout.js">
-  <link rel="modulepreload" href="v/09aa67127f/p2p.js">
-  <link rel="modulepreload" href="v/09aa67127f/config.js">
-  <link rel="modulepreload" href="v/09aa67127f/avatars.js">
-  <link rel="modulepreload" href="v/09aa67127f/sound.js">
-  <script type="module" src="v/09aa67127f/client.js"></script>
+  <link rel="icon" href="v/bd8ff4653a/icon.svg">
+  <link rel="preload" href="v/bd8ff4653a/modak.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="v/bd8ff4653a/style.css">
+  <link rel="modulepreload" href="v/bd8ff4653a/layout.js">
+  <link rel="modulepreload" href="v/bd8ff4653a/p2p.js">
+  <link rel="modulepreload" href="v/bd8ff4653a/config.js">
+  <link rel="modulepreload" href="v/bd8ff4653a/avatars.js">
+  <link rel="modulepreload" href="v/bd8ff4653a/sound.js">
+  <script type="module" src="v/bd8ff4653a/client.js"></script>
 </head>
 <body>
   <main id="home" class="screen" hidden>
@@ -64,9 +64,10 @@
     <div class="wall">
     <button type="button" class="theme" aria-label="Trocar entre modo claro e escuro"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/><g class="sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg></button>
     <div id="lobby-table">
-      <h1>Sala <span id="lobby-code"></span></h1>
+      <h1>Sala <span id="lobby-code"></span><span id="felt-tiles" aria-hidden="true"></span></h1>
       <div id="lobby-seats"></div>
     </div>
+    <section class="points wide"></section>
     </div>
     <div class="base">
     <p id="lobby-hint"></p>
@@ -80,12 +81,12 @@
     <div id="rules" hidden>
       <ul>
         <li>Duas duplas, 6 pedras para cada jogador e 4 no dorme. Ninguém compra: sem pedra, passa.</li>
-        <li>A primeira rodada sai com a bucha de sena. Se ela estiver no dorme, vale a próxima abaixo.</li>
-        <li>Depois, sai a dupla que ganhou, com a bucha que quiser da própria mão. Se os dois tiverem, sai quem jogar primeiro. Sem bucha, sai com qualquer pedra.</li>
-        <li>Batida simples vale 1, de bucha 2, lá e lô 3, lá e lô de bucha 4. Jogo trancado vale 1.</li>
+        <li>A primeira rodada sai com a carroça de 6. Se ela estiver no dorme, vale a próxima abaixo.</li>
+        <li>Depois, sai a dupla que ganhou, com a carroça que quiser da própria mão. Se os dois tiverem, sai quem jogar primeiro. Sem carroça, sai com qualquer pedra.</li>
+        <li>Batida simples vale 1, de carroça 2, lá e lô 3, lá e lô de carroça 4. Jogo trancado vale 1.</li>
         <li>Jogo trancado: vence a dupla com menos pintas. No empate, perde a dupla de quem trancou.</li>
         <li>Se o jogo trancar empatado, a próxima rodada vale dobrado.</li>
-        <li>Quem receber 4 buchas reinicia a rodada: as pedras são dadas de novo, valendo dobrado. Com 5 buchas ou mais, a dupla ganha 1 ponto na hora.</li>
+        <li>Quem receber 4 carroças reinicia a rodada: as pedras são dadas de novo, valendo dobrado. Com 5 carroças ou mais, a dupla ganha 1 ponto na hora.</li>
         <li>Fecha a partida quem chegar a 6 pontos. 6 a 0 é buchuda.</li>
         <li>A próxima rodada começa quando todos derem Pronto.</li>
       </ul>
