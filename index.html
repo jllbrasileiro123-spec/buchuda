@@ -6,19 +6,19 @@
   <meta name="theme-color" content="#f59db8">
   <title>Buchuda</title>
   <meta name="description" content="Dominó online em duplas. Crie a sala, mande o link e jogue.">
-  <script src="v/56c9dcc8ad/theme.js"></script>
+  <script src="v/00a24e7efe/theme.js"></script>
   <link rel="manifest" href="buchuda.webmanifest">
   <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="apple-mobile-web-app-title" content="Buchuda">
-  <link rel="icon" href="v/56c9dcc8ad/icon.svg">
-  <link rel="preload" href="v/56c9dcc8ad/modak.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="v/56c9dcc8ad/style.css">
-  <link rel="modulepreload" href="v/56c9dcc8ad/layout.js">
-  <link rel="modulepreload" href="v/56c9dcc8ad/p2p.js">
-  <link rel="modulepreload" href="v/56c9dcc8ad/config.js">
-  <link rel="modulepreload" href="v/56c9dcc8ad/avatars.js">
-  <link rel="modulepreload" href="v/56c9dcc8ad/sound.js">
-  <script type="module" src="v/56c9dcc8ad/client.js"></script>
+  <link rel="icon" href="v/00a24e7efe/icon.svg">
+  <link rel="preload" href="v/00a24e7efe/modak.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="v/00a24e7efe/style.css">
+  <link rel="modulepreload" href="v/00a24e7efe/layout.js">
+  <link rel="modulepreload" href="v/00a24e7efe/p2p.js">
+  <link rel="modulepreload" href="v/00a24e7efe/config.js">
+  <link rel="modulepreload" href="v/00a24e7efe/avatars.js">
+  <link rel="modulepreload" href="v/00a24e7efe/sound.js">
+  <script type="module" src="v/00a24e7efe/client.js"></script>
 </head>
 <body>
   <main id="home" class="screen" hidden>
@@ -72,6 +72,7 @@
     <p id="lobby-hint"></p>
     <button id="share">Copiar link da sala</button>
     <button id="start">Começar</button>
+    <div id="lobby-chat"></div>
     <details>
       <summary>Regras</summary>
       <ul>
@@ -109,8 +110,16 @@
     <button id="ends-toggle" type="button" aria-label="Números das pontas" title="Mostrar ou esconder os números das pontas" aria-pressed="true">1 2</button>
     <aside id="me"></aside>
     <aside id="say">
-      <button id="say-toggle" type="button" aria-label="Falar com a mesa" aria-expanded="false" aria-controls="phrases"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4Z"/></svg></button>
-      <div id="phrases" role="group" aria-label="Falar com a mesa"></div>
+      <button id="say-toggle" type="button" aria-label="Abrir a conversa" aria-expanded="false" aria-controls="chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4Z"/></svg><i id="unread" hidden></i></button>
+      <section id="chat" aria-label="Conversa da mesa">
+        <button id="chat-close" type="button" class="link">Fechar</button>
+        <div id="log" role="log" tabindex="0" aria-label="Mensagens"></div>
+        <div id="phrases" role="group" aria-label="Frases prontas"></div>
+        <form id="talk" class="row" autocomplete="off">
+          <input id="talk-text" maxlength="120" placeholder="Escreva aqui" aria-label="Mensagem para a mesa" enterkeyhint="send">
+          <button type="submit" class="primary" aria-label="Enviar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5 21 12 4 19.5 6.5 12Z"/></svg></button>
+        </form>
+      </section>
     </aside>
     <dialog id="result"></dialog>
   </main>
